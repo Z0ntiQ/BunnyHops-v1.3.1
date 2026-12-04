@@ -345,7 +345,7 @@
     "/debug/proxy": {
       "post": {
         "summary": "Стриминговый прокси",
-        "description": "?url=<целевой> — тело ответа передаётся по мере поступления, заголовки цели копируются 1:1 (без hop-by-hop), ставится X-Proxy-Final-Url; ошибка подключения -> 502 + X-Proxy-Error.",
+        "description": "?url=<целевой> — тело ответа передаётся по мере поступления, заголовки цели копируются 1:1 (кроме hop-by-hop, content-length/encoding и auth-challenge); WWW-Authenticate/Proxy-Authenticate цели перекладываются в X-Proxy-Auth-Challenge/X-Proxy-Proxy-Auth-Challenge (браузер иначе поднимает системное окно логина на свой origin); ставится X-Proxy-Final-Url; ошибка подключения -> 502 + X-Proxy-Error.",
         "responses": {
           "200": {
             "description": "JSON-ответ"

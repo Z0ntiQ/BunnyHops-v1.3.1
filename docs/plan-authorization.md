@@ -22,7 +22,7 @@
  Это ~80% реальной пользы (Basic/Bearer/API Key закрывают почти все рабочие API).
 
 ### Этап 2 — крипто-методы без браузер-флоу. +3–5 часов
-- **Digest Auth** — challenge-response: 401 → распарсить `WWW-Authenticate` → повтор с `Authorization: Digest …`. Нужна crate `md-5` (wasm-ok). ВНИМАНИЕ: повторный запрос идёт через `/proxy` — прокси не должен «съедать» 401 (он стримит статус цели один в один — ок).
+- **Digest Auth** — challenge-response: 401 → распарсить challenge → повтор с `Authorization: Digest *** Нужна crate `md-5` (wasm-ok). ВНИМАНИЕ: повторный запрос идёт через `/proxy` — прокси не должен «съедать» 401 (он стримит статус цели один в один — ок). Сам challenge прокси выносит в `X-Proxy-Auth-Challenge` (в заголовке ответа браузера его нет намеренно — см. `challenge_header` в lib.rs, иначе WebView показывает окно логина на адрес приложения).
 - **JWT (подпись)** — генерация подписанного JWT (HS256): `hmac` + `sha2` (wasm-ok), payload из формы.
 - **HAWK** — HMAC + timestamp/nonce по RFC 7235-секции HAWK; формула, тест-векторы из RFC.
 

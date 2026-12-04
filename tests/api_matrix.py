@@ -55,6 +55,14 @@ class Echo(http.server.BaseHTTPRequestHandler):
         if p.startswith("/status/"):
             self._send(int(p.split("/")[-1]), b'{"code":"teapot"}')
             return
+        if p == "/auth401":
+            # Вызов 401+challenge: прокси обязан оставить статус, вырезать
+            # WWW-Authenticate и сохранить challenge в X-Proxy-Auth-Challenge.
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="test-realm"')
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if p == "/gz":
             self._send(200, b'{"gz":"ok"}', gz=True)
             return
@@ -144,6 +152,13 @@ check("лимит редиректов (10) — ошибка", st == 502, f"code
 # ---------- 7. status & encodings ----------
 st, _, b = call("GET", P(E + "/status/418"))
 check("статус 418 сквозной", st == 418)
+st, hdr, b = call("GET", P(E + "/auth401"))
+check("статус 401 сквозной", st == 401, f"code={st}")
+check("нет WWW-Authenticate в ответе (нет диалога браузера)",
+      "www-authenticate" not in hdr, f"hdr_keys={sorted(hdr)}")
+check("challenge сохранён в X-Proxy-Auth-Challenge",
+      hdr.get("x-proxy-auth-challenge") == 'Basic realm="test-realm"',
+      f"got={hdr.get('x-proxy-auth-challenge')!r}")
 st, _, b = call("GET", P(E + "/gz"))
 check("gzip-ответ прозрачный", b"gz" in b and b"ok" in b)
 st, hdr, b = call("GET", P(E + "/bin"))

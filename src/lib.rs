@@ -30,7 +30,16 @@ const HOP_BY_HOP: &[&str] = &[
 
 // Эти нельзя копировать как есть: тело приходит уже распакованным,
 // а браузер попытался бы распаковать его ещё раз по content-encoding.
-const STRIP: &[&str] = &["content-length", "content-encoding", "transfer-encoding"];
+// Auth-challenge перекладывается в X-Proxy-Auth-Challenge: браузер видит
+// WWW-Authenticate в ответе от СВОЕГО origin и поднимает системное окно
+// логина вместо показа ответа (замерено в Chromium/WebView2, декабрь 2026).
+const STRIP: &[&str] = &[
+    "content-length",
+    "content-encoding",
+    "transfer-encoding",
+    "www-authenticate",
+    "proxy-authenticate",
+];
 /// Максимальный размер тела входящего запроса в /proxy (32 MiB).
 const MAX_PROXY_BODY: usize = 32 * 1024 * 1024;
 
@@ -58,6 +67,25 @@ fn mime_for(ext: &str) -> &'static str {
 fn is_skipped(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     HOP_BY_HOP.contains(&n.as_str()) || STRIP.contains(&n.as_str())
+}
+
+/// Кладёт auth-challenge цели в собственный заголовок ответа.
+/// Challenge относится к цели, а не к нашему origin; браузер иначе считает,
+/// что логин просят у приложения, и показывает окно «127.0.0.1:<порт>».
+/// Значение сохраняется целиком, Digest-поток (plan-authorization) читает его
+/// из X-Proxy-Auth-Challenge.
+fn challenge_header(resp: &reqwest::Response, name: &str) -> Option<HeaderValue> {
+    let joined = resp
+        .headers()
+        .get_all(name)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .collect::<Vec<_>>()
+        .join(", ");
+    if joined.is_empty() {
+        return None;
+    }
+    HeaderValue::from_str(&joined).ok()
 }
 
 /// Разрешает путь запроса внутри dist/ с защитой от выхода за root
@@ -215,6 +243,7 @@ pub async fn api_rules_handler(
 
 /// Стриминговый прокси: тело ответа передаётся по мере поступления.
 /// Заголовки цели копируются 1:1 (без hop-by-hop), ставится X-Proxy-Final-Url.
+/// Auth-challenge цели перекладывается в X-Proxy-Auth-Challenge (см. challenge_header).
 /// Ошибка подключения -> 502 + X-Proxy-Error: connection-refused.
 async fn proxy_handler(
     axum::extract::State(state): axum::extract::State<AppState>,
@@ -318,6 +347,14 @@ async fn proxy_handler(
                 .header("X-Proxy-Final-Url", final_url.as_str());
             for (k, v) in headers {
                 b = b.header(k, v);
+            }
+            // Challenge цели уходит в X-Proxy-Auth-Challenge (см. challenge_header):
+            // иначе WebView показывает системное окно логина на адрес приложения.
+            if let Some(ch) = challenge_header(&resp, "www-authenticate") {
+                b = b.header("X-Proxy-Auth-Challenge", ch);
+            }
+            if let Some(ch) = challenge_header(&resp, "proxy-authenticate") {
+                b = b.header("X-Proxy-Proxy-Auth-Challenge", ch);
             }
             let stream = resp.bytes_stream().map(|item| {
                 item.map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })
